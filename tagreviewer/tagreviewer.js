@@ -930,19 +930,21 @@
     const never = info.problem === "not_checked";
     const failure = info.error || (info.problem && !never && stashNetProblem(info.problem).text);
 
-    let sub = "Keys: ← No, → Yes, ↓ Skip, Z Undo.";
-    if (never) sub = "StashNet hasn't checked your tags yet. It takes a few minutes, and changes nothing.";
-    else if (info.builtAt) sub = `${sub} Checked ${new Date(info.builtAt * 1000).toLocaleDateString()}.`;
+    let checkedSub = "Finds the tags to ask about, in both modes. It takes a few minutes, and changes nothing in your library.";
+    if (never) checkedSub = `Not checked yet. ${checkedSub}`;
+    else if (info.builtAt) checkedSub = `Last checked ${new Date(info.builtAt * 1000).toLocaleDateString()}. Check again after tagging more.`;
 
     return h(React.Fragment, null,
-      h(Card, null, h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
+      h(Card, null,
+      h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub },
+        h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) })),
+      h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
       h(Row, {
-        state: failure ? "warn" : never ? "run" : !loading && !doubt ? "ok" : "info",
-        name: "To review", sub: failure || sub,
+        state: failure ? "warn" : !never && !loading && !doubt ? "ok" : "info",
+        name: "To review", sub: failure || "Keys: ← No, → Yes, ↓ Skip, Z Undo.",
         value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
       },
-      choose("Show", TYPE_CHOICES, shown),
-      h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
+      choose("Show", TYPE_CHOICES, shown))),
       !never && !failure && (loading || doubt ? h(Stage, { review, kind })
         : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
           review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
