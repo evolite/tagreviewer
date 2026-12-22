@@ -638,10 +638,23 @@
       fields: "id title tags { id name } paths { image thumbnail } visual_files { __typename ... on VideoFile { path basename } ... on ImageFile { path basename } }" },
   };
   const key = (d) => `${d.type}:${d.id}:${d.tag}`;
+  // the two things asked: which answer changes the item's tags, and how (and back again, for Undo)
+  const MODES = {
+    wrong: { changes: "no", change: "REMOVE", back: "ADD", ask: "Is this ", failed: "wasn't taken off", undone: "is back on",
+      yes: "The tag is right: keep it (→)", no: "Take the tag off (←)", noVariant: "danger" },
+    missing: { changes: "yes", change: "ADD", back: "REMOVE", ask: "Should this have ", failed: "wasn't added", undone: "is taken off again",
+      yes: "Add the tag (→)", no: "Don't add it (←)", noVariant: "secondary" },
+  };
 
-  // each doubt with its item as Stash has it now; one whose item is gone or no longer has the tag is left out
-  async function withItems(doubts) {
+  // each doubt with its item as Stash has it now. Left out: an item that's gone, a wrong tag it no longer has, a
+  // missing one it has by now
+  async function withItems(doubts, kind) {
     const items = {};
+    const known = {};  // a missing tag's id can't come from the item
+    if (kind === "missing" && doubts.length) {
+      const { findTags } = await gql("{ findTags(filter: { per_page: -1 }) { tags { id name } } }");
+      findTags.tags.forEach((t) => { known[t.name] = t.id; });
+    }
     await Promise.all(Object.entries(KINDS).map(async ([type, kind]) => {
       const ids = [...new Set(doubts.filter((d) => d.type === type).map((d) => d.id))];
       if (!ids.length) return;
@@ -652,8 +665,9 @@
     }));
     return doubts.map((d) => {
       const item = items[`${d.type}:${d.id}`];
-      const tag = item?.tags.find((t) => t.name === d.tag);
-      return tag && { ...d, item, tagId: tag.id };
+      const has = item?.tags.find((t) => t.name === d.tag);
+      const tagId = kind === "missing" ? !has && known[d.tag] : has?.id;
+      return item && tagId && { ...d, kind, item, tagId };
     }).filter(Boolean);
   }
 
@@ -714,8 +728,8 @@
 
   const itemName = ({ item }) => item.title || item.files?.[0]?.basename || item.visual_files?.[0]?.basename || `#${item.id}`;
 
-  // Goes through the doubts of `types`, the least likely first. `checked` changes when StashNet has checked again.
-  function useReview(types, checked, toast) {
+  // Goes through the doubts of one `kind` and of `types`, the surest first. `checked` changes when StashNet has checked again.
+  function useReview(kind, types, checked, toast) {
     const [queue, setQueue] = React.useState(null);  // null: asking
     const [at, setAt] = React.useState(0);
     const [info, setInfo] = React.useState({});  // StashNet's problem, built_at and total
@@ -724,13 +738,14 @@
     const saving = React.useRef(Promise.resolve());  // answers are saved one after another, in order
     const [round, setRound] = React.useState(0);
 
-    // another kind chosen, or StashNet checked again: from the start
+    // another mode or type chosen, or StashNet checked again: from the start
     React.useEffect(() => {
       setQueue(null);
+      setInfo({});
       history.current = [];
       skipped.current = 0;
       setRound((n) => n + 1);
-    }, [types.join(), checked]);
+    }, [kind, types.join(), checked]);
 
     React.useEffect(() => {
       if (!round) return undefined;
@@ -738,8 +753,10 @@
       (async () => {
         await saving.current;
         // skipped doubts are still StashNet's first ones: asked past them
-        const reply = await stashnet({ mode: "doubts", types, limit: BATCH, offset: skipped.current });
-        const found = reply.problem ? [] : await withItems(reply.items);
+        const reply = await stashnet({ mode: "doubts", kind, types, limit: BATCH, offset: skipped.current });
+        // an older StashNet ignores `kind` and answers with the wrong tags: never offered for adding
+        if (kind === "missing" && reply.kind !== kind) throw new Error("Missing tags needs a newer StashNet: update it in Settings → Plugins.");
+        const found = reply.problem ? [] : await withItems(reply.items, kind);
         if (!alive) return;
         setInfo({ problem: reply.problem, builtAt: reply.built_at, total: reply.total - skipped.current, got: reply.items.length });
         setAt(0);
@@ -763,10 +780,11 @@
       setAt(at + 1);
       setInfo((i) => ({ ...i, total: i.total - 1 }));
       if (said === "skip") { skipped.current += 1; return; }
+      const how = MODES[doubt.kind];
       save(async () => {
-        if (said === "no") await changeTag(doubt, "REMOVE");
+        if (said === how.changes) await changeTag(doubt, how.change);
         await tell(doubt, said);
-      }, said === "no" ? `${doubt.tag} wasn't taken off` : "Your answer wasn't saved");
+      }, said === how.changes ? `${doubt.tag} ${how.failed}` : "Your answer wasn't saved");
     }
     function undo() {
       const last = history.current.pop();
@@ -774,11 +792,12 @@
       const { doubt: back, answer: said } = last;
       if (said === "skip") skipped.current -= 1;
       else {
+        const how = MODES[back.kind];
         save(async () => {
-          if (said === "no") await changeTag(back, "ADD");
+          if (said === how.changes) await changeTag(back, how.back);
           await tell(back, "clear");
         }, "Couldn't undo");
-        if (said === "no") toast.success(`${back.tag} is back on ${itemName(back)}`);
+        if (said === how.changes) toast.success(`${back.tag} ${how.undone} ${itemName(back)}`);
       }
       setInfo((i) => ({ ...i, total: i.total + 1 }));
       // it may be from the batch before: put it in front
@@ -810,8 +829,9 @@
 
   const KEYS = { left: "no", right: "yes", down: "skip" };
 
-  function Stage({ review }) {
+  function Stage({ review, kind }) {
     const { doubt, next, answer, undo, canUndo, loading } = review;
+    const how = MODES[kind];
     const [deleting, setDeleting] = React.useState(null);  // the doubt whose item the Delete dialog is about
     const latest = React.useRef(review);
     latest.current = deleting ? { answer: () => {}, undo: () => {} } : review;  // no keys behind the dialog
@@ -834,12 +854,12 @@
     const waiting = loading && Loading ? h(Loading, { message: "" }) : null;
 
     return h(BsCard, { className: "tagreviewer-stage" },
-      side("no", "No", "danger", "Take the tag off (←)"),
+      side("no", "No", how.noVariant, how.no),
       h("div", { className: "tagreviewer-screen" },
         doubt ? h(Media, { key: key(doubt), doubt }) : waiting),
-      side("yes", "Yes", "secondary", "The tag is right: keep it (→)"),
+      side("yes", "Yes", "secondary", how.yes),
       h("div", { className: "tagreviewer-question" },
-        h("h4", null, doubt ? h(React.Fragment, null, "Is this ", h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
+        h("h4", null, doubt ? h(React.Fragment, null, how.ask, h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
         h("div", { className: "small text-muted" }, doubt ? h(Link, { to: `/${doubt.type}s/${doubt.id}` }, itemName(doubt)) : "\u00a0")),
       h("div", { className: "tagreviewer-more" },
         h(Button, { size: "sm", variant: "secondary", disabled: !canUndo, onClick: undo, title: "Undo (Z)" }, "Undo"),
@@ -851,6 +871,26 @@
 
   const TYPE_CHOICES = [["all", "All", ["scene", "image"]], ["scene", "Scenes", ["scene"]], ["image", "Pictures", ["image"]]];
   const SHOWN = "tagreviewer-types";
+  const MODE = "tagreviewer-mode";
+  const MODE_CHOICES = [["wrong", "Wrong tags"], ["missing", "Missing tags"]];
+  const HELP = {
+    wrong: "Tags that don't seem to fit. Yes keeps the tag, No takes it off.",
+    missing: "Your 50 most used tags, where something looks like it lacks one. Yes adds the tag, No leaves it off.",
+  };
+
+  // a choice kept in the browser, one of `choices`' first columns
+  function useKept(name, choices) {
+    const [value, setValue] = React.useState(() => {
+      try { return window.localStorage.getItem(name) || choices[0][0]; } catch (e) { return choices[0][0]; }
+    });
+    const pick = (next) => {
+      setValue(next);
+      try { window.localStorage.setItem(name, next); } catch (e) { /* private mode: not kept */ }
+    };
+    return [choices.some(([v]) => v === value) ? value : choices[0][0], pick];
+  }
+  const choose = (label, choices, [value, pick]) =>
+    h(Segments, { label, options: choices.map(([v, name]) => ({ value: v, name })), isOn: (v) => v === value, onPick: pick });
 
   const checkTags = () => gql("mutation($a: Map) { runPluginTask(plugin_id: \"stashnet\", description: \"Check tags\", args_map: $a) }",
     { a: { mode: "find_doubts" } }).then((data) => data.runPluginTask);
@@ -880,33 +920,30 @@
 
   function Review() {
     const toast = useToast();
-    const [shown, setShown] = React.useState(() => {
-      try { return window.localStorage.getItem(SHOWN) || "all"; } catch (e) { return "all"; }
-    });
-    const pick = (value) => {
-      setShown(value);
-      try { window.localStorage.setItem(SHOWN, value); } catch (e) { /* private mode: not kept */ }
-    };
-    const types = (TYPE_CHOICES.find(([value]) => value === shown) || TYPE_CHOICES[0])[2];
+    const mode = useKept(MODE, MODE_CHOICES);
+    const shown = useKept(SHOWN, TYPE_CHOICES);
+    const [kind] = mode;
+    const types = TYPE_CHOICES.find(([value]) => value === shown[0])[2];
     const [checked, setChecked] = React.useState(0);
-    const review = useReview(types, checked, toast);
+    const review = useReview(kind, types, checked, toast);
     const { info, loading, doubt } = review;
     const never = info.problem === "not_checked";
     const failure = info.error || (info.problem && !never && stashNetProblem(info.problem).text);
 
-    let sub = "Yes keeps the tag, No takes it off. Keys: ← No, → Yes, ↓ Skip, Z Undo.";
+    let sub = "Keys: ← No, → Yes, ↓ Skip, Z Undo.";
     if (never) sub = "StashNet hasn't checked your tags yet. It takes a few minutes, and changes nothing.";
     else if (info.builtAt) sub = `${sub} Checked ${new Date(info.builtAt * 1000).toLocaleDateString()}.`;
 
     return h(React.Fragment, null,
-      h(Card, null, h(Row, {
+      h(Card, null, h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
+      h(Row, {
         state: failure ? "warn" : never ? "run" : !loading && !doubt ? "ok" : "info",
-        name: "Doubtful tags", sub: failure || sub,
+        name: "To review", sub: failure || sub,
         value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
       },
-      h(Segments, { label: "Show", options: TYPE_CHOICES.map(([value, name]) => ({ value, name })), isOn: (v) => v === shown, onPick: pick }),
+      choose("Show", TYPE_CHOICES, shown),
       h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
-      !never && !failure && (loading || doubt ? h(Stage, { review })
+      !never && !failure && (loading || doubt ? h(Stage, { review, kind })
         : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
           review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
       h(StashTasks, { docs: PAGE_DOCS }));

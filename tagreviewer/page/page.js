@@ -1,6 +1,26 @@
 
   const TYPE_CHOICES = [["all", "All", ["scene", "image"]], ["scene", "Scenes", ["scene"]], ["image", "Pictures", ["image"]]];
   const SHOWN = "tagreviewer-types";
+  const MODE = "tagreviewer-mode";
+  const MODE_CHOICES = [["wrong", "Wrong tags"], ["missing", "Missing tags"]];
+  const HELP = {
+    wrong: "Tags that don't seem to fit. Yes keeps the tag, No takes it off.",
+    missing: "Your 50 most used tags, where something looks like it lacks one. Yes adds the tag, No leaves it off.",
+  };
+
+  // a choice kept in the browser, one of `choices`' first columns
+  function useKept(name, choices) {
+    const [value, setValue] = React.useState(() => {
+      try { return window.localStorage.getItem(name) || choices[0][0]; } catch (e) { return choices[0][0]; }
+    });
+    const pick = (next) => {
+      setValue(next);
+      try { window.localStorage.setItem(name, next); } catch (e) { /* private mode: not kept */ }
+    };
+    return [choices.some(([v]) => v === value) ? value : choices[0][0], pick];
+  }
+  const choose = (label, choices, [value, pick]) =>
+    h(Segments, { label, options: choices.map(([v, name]) => ({ value: v, name })), isOn: (v) => v === value, onPick: pick });
 
   const checkTags = () => gql("mutation($a: Map) { runPluginTask(plugin_id: \"stashnet\", description: \"Check tags\", args_map: $a) }",
     { a: { mode: "find_doubts" } }).then((data) => data.runPluginTask);
@@ -30,33 +50,30 @@
 
   function Review() {
     const toast = useToast();
-    const [shown, setShown] = React.useState(() => {
-      try { return window.localStorage.getItem(SHOWN) || "all"; } catch (e) { return "all"; }
-    });
-    const pick = (value) => {
-      setShown(value);
-      try { window.localStorage.setItem(SHOWN, value); } catch (e) { /* private mode: not kept */ }
-    };
-    const types = (TYPE_CHOICES.find(([value]) => value === shown) || TYPE_CHOICES[0])[2];
+    const mode = useKept(MODE, MODE_CHOICES);
+    const shown = useKept(SHOWN, TYPE_CHOICES);
+    const [kind] = mode;
+    const types = TYPE_CHOICES.find(([value]) => value === shown[0])[2];
     const [checked, setChecked] = React.useState(0);
-    const review = useReview(types, checked, toast);
+    const review = useReview(kind, types, checked, toast);
     const { info, loading, doubt } = review;
     const never = info.problem === "not_checked";
     const failure = info.error || (info.problem && !never && stashNetProblem(info.problem).text);
 
-    let sub = "Yes keeps the tag, No takes it off. Keys: ← No, → Yes, ↓ Skip, Z Undo.";
+    let sub = "Keys: ← No, → Yes, ↓ Skip, Z Undo.";
     if (never) sub = "StashNet hasn't checked your tags yet. It takes a few minutes, and changes nothing.";
     else if (info.builtAt) sub = `${sub} Checked ${new Date(info.builtAt * 1000).toLocaleDateString()}.`;
 
     return h(React.Fragment, null,
-      h(Card, null, h(Row, {
+      h(Card, null, h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
+      h(Row, {
         state: failure ? "warn" : never ? "run" : !loading && !doubt ? "ok" : "info",
-        name: "Doubtful tags", sub: failure || sub,
+        name: "To review", sub: failure || sub,
         value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
       },
-      h(Segments, { label: "Show", options: TYPE_CHOICES.map(([value, name]) => ({ value, name })), isOn: (v) => v === shown, onPick: pick }),
+      choose("Show", TYPE_CHOICES, shown),
       h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
-      !never && !failure && (loading || doubt ? h(Stage, { review })
+      !never && !failure && (loading || doubt ? h(Stage, { review, kind })
         : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
           review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
       h(StashTasks, { docs: PAGE_DOCS }));

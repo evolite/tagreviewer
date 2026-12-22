@@ -3,8 +3,12 @@
 A [Stash](https://github.com/stashapp/stash) plugin that asks about the tags that look wrong, one at a time: the video or
 picture in the middle, **No** on the left, **Yes** on the right.
 
-- **No** takes the tag off the item. **Undo** puts it back.
-- **Yes** keeps it, and it isn't asked about again.
+Two modes, switched at the top:
+
+- **Wrong tags** ("Is this *tag*?"): **No** takes the tag off, **Yes** keeps it.
+- **Missing tags** ("Should this have *tag*?"): your 50 most used tags, where something looks like it lacks one. **Yes** adds it, **No** leaves it off. Needs StashNet 0.41 or later.
+
+- **Undo** takes your last answer back, and an answered question isn't asked again.
 - **Delete** removes the scene or picture itself, after asking as Stash's own Delete dialog does. This can't be undone.
 - Keys: ← No, → Yes, ↓ Skip, Z Undo.
 

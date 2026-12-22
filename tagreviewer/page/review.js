@@ -7,10 +7,23 @@
       fields: "id title tags { id name } paths { image thumbnail } visual_files { __typename ... on VideoFile { path basename } ... on ImageFile { path basename } }" },
   };
   const key = (d) => `${d.type}:${d.id}:${d.tag}`;
+  // the two things asked: which answer changes the item's tags, and how (and back again, for Undo)
+  const MODES = {
+    wrong: { changes: "no", change: "REMOVE", back: "ADD", ask: "Is this ", failed: "wasn't taken off", undone: "is back on",
+      yes: "The tag is right: keep it (→)", no: "Take the tag off (←)", noVariant: "danger" },
+    missing: { changes: "yes", change: "ADD", back: "REMOVE", ask: "Should this have ", failed: "wasn't added", undone: "is taken off again",
+      yes: "Add the tag (→)", no: "Don't add it (←)", noVariant: "secondary" },
+  };
 
-  // each doubt with its item as Stash has it now; one whose item is gone or no longer has the tag is left out
-  async function withItems(doubts) {
+  // each doubt with its item as Stash has it now. Left out: an item that's gone, a wrong tag it no longer has, a
+  // missing one it has by now
+  async function withItems(doubts, kind) {
     const items = {};
+    const known = {};  // a missing tag's id can't come from the item
+    if (kind === "missing" && doubts.length) {
+      const { findTags } = await gql("{ findTags(filter: { per_page: -1 }) { tags { id name } } }");
+      findTags.tags.forEach((t) => { known[t.name] = t.id; });
+    }
     await Promise.all(Object.entries(KINDS).map(async ([type, kind]) => {
       const ids = [...new Set(doubts.filter((d) => d.type === type).map((d) => d.id))];
       if (!ids.length) return;
@@ -21,8 +34,9 @@
     }));
     return doubts.map((d) => {
       const item = items[`${d.type}:${d.id}`];
-      const tag = item?.tags.find((t) => t.name === d.tag);
-      return tag && { ...d, item, tagId: tag.id };
+      const has = item?.tags.find((t) => t.name === d.tag);
+      const tagId = kind === "missing" ? !has && known[d.tag] : has?.id;
+      return item && tagId && { ...d, kind, item, tagId };
     }).filter(Boolean);
   }
 
@@ -83,8 +97,8 @@
 
   const itemName = ({ item }) => item.title || item.files?.[0]?.basename || item.visual_files?.[0]?.basename || `#${item.id}`;
 
-  // Goes through the doubts of `types`, the least likely first. `checked` changes when StashNet has checked again.
-  function useReview(types, checked, toast) {
+  // Goes through the doubts of one `kind` and of `types`, the surest first. `checked` changes when StashNet has checked again.
+  function useReview(kind, types, checked, toast) {
     const [queue, setQueue] = React.useState(null);  // null: asking
     const [at, setAt] = React.useState(0);
     const [info, setInfo] = React.useState({});  // StashNet's problem, built_at and total
@@ -93,13 +107,14 @@
     const saving = React.useRef(Promise.resolve());  // answers are saved one after another, in order
     const [round, setRound] = React.useState(0);
 
-    // another kind chosen, or StashNet checked again: from the start
+    // another mode or type chosen, or StashNet checked again: from the start
     React.useEffect(() => {
       setQueue(null);
+      setInfo({});
       history.current = [];
       skipped.current = 0;
       setRound((n) => n + 1);
-    }, [types.join(), checked]);
+    }, [kind, types.join(), checked]);
 
     React.useEffect(() => {
       if (!round) return undefined;
@@ -107,8 +122,10 @@
       (async () => {
         await saving.current;
         // skipped doubts are still StashNet's first ones: asked past them
-        const reply = await stashnet({ mode: "doubts", types, limit: BATCH, offset: skipped.current });
-        const found = reply.problem ? [] : await withItems(reply.items);
+        const reply = await stashnet({ mode: "doubts", kind, types, limit: BATCH, offset: skipped.current });
+        // an older StashNet ignores `kind` and answers with the wrong tags: never offered for adding
+        if (kind === "missing" && reply.kind !== kind) throw new Error("Missing tags needs a newer StashNet: update it in Settings → Plugins.");
+        const found = reply.problem ? [] : await withItems(reply.items, kind);
         if (!alive) return;
         setInfo({ problem: reply.problem, builtAt: reply.built_at, total: reply.total - skipped.current, got: reply.items.length });
         setAt(0);
@@ -132,10 +149,11 @@
       setAt(at + 1);
       setInfo((i) => ({ ...i, total: i.total - 1 }));
       if (said === "skip") { skipped.current += 1; return; }
+      const how = MODES[doubt.kind];
       save(async () => {
-        if (said === "no") await changeTag(doubt, "REMOVE");
+        if (said === how.changes) await changeTag(doubt, how.change);
         await tell(doubt, said);
-      }, said === "no" ? `${doubt.tag} wasn't taken off` : "Your answer wasn't saved");
+      }, said === how.changes ? `${doubt.tag} ${how.failed}` : "Your answer wasn't saved");
     }
     function undo() {
       const last = history.current.pop();
@@ -143,11 +161,12 @@
       const { doubt: back, answer: said } = last;
       if (said === "skip") skipped.current -= 1;
       else {
+        const how = MODES[back.kind];
         save(async () => {
-          if (said === "no") await changeTag(back, "ADD");
+          if (said === how.changes) await changeTag(back, how.back);
           await tell(back, "clear");
         }, "Couldn't undo");
-        if (said === "no") toast.success(`${back.tag} is back on ${itemName(back)}`);
+        if (said === how.changes) toast.success(`${back.tag} ${how.undone} ${itemName(back)}`);
       }
       setInfo((i) => ({ ...i, total: i.total + 1 }));
       // it may be from the batch before: put it in front
@@ -179,8 +198,9 @@
 
   const KEYS = { left: "no", right: "yes", down: "skip" };
 
-  function Stage({ review }) {
+  function Stage({ review, kind }) {
     const { doubt, next, answer, undo, canUndo, loading } = review;
+    const how = MODES[kind];
     const [deleting, setDeleting] = React.useState(null);  // the doubt whose item the Delete dialog is about
     const latest = React.useRef(review);
     latest.current = deleting ? { answer: () => {}, undo: () => {} } : review;  // no keys behind the dialog
@@ -203,12 +223,12 @@
     const waiting = loading && Loading ? h(Loading, { message: "" }) : null;
 
     return h(BsCard, { className: "tagreviewer-stage" },
-      side("no", "No", "danger", "Take the tag off (←)"),
+      side("no", "No", how.noVariant, how.no),
       h("div", { className: "tagreviewer-screen" },
         doubt ? h(Media, { key: key(doubt), doubt }) : waiting),
-      side("yes", "Yes", "secondary", "The tag is right: keep it (→)"),
+      side("yes", "Yes", "secondary", how.yes),
       h("div", { className: "tagreviewer-question" },
-        h("h4", null, doubt ? h(React.Fragment, null, "Is this ", h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
+        h("h4", null, doubt ? h(React.Fragment, null, how.ask, h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
         h("div", { className: "small text-muted" }, doubt ? h(Link, { to: `/${doubt.type}s/${doubt.id}` }, itemName(doubt)) : "\u00a0")),
       h("div", { className: "tagreviewer-more" },
         h(Button, { size: "sm", variant: "secondary", disabled: !canUndo, onClick: undo, title: "Undo (Z)" }, "Undo"),
