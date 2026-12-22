@@ -829,7 +829,7 @@
 
   const KEYS = { left: "no", right: "yes", down: "skip" };
 
-  function Stage({ review, kind }) {
+  function Stage({ review, kind, check }) {
     const { doubt, next, answer, undo, canUndo, loading } = review;
     const how = MODES[kind];
     const [deleting, setDeleting] = React.useState(null);  // the doubt whose item the Delete dialog is about
@@ -856,7 +856,8 @@
     return h(BsCard, { className: "tagreviewer-stage" },
       side("no", "No", how.noVariant, how.no),
       h("div", { className: "tagreviewer-screen" },
-        doubt ? h(Media, { key: key(doubt), doubt }) : waiting),
+        doubt ? h(Media, { key: key(doubt), doubt }) : waiting,
+        h("div", { className: "tagreviewer-check" }, check)),
       side("yes", "Yes", "secondary", how.yes),
       h("div", { className: "tagreviewer-question" },
         h("h4", null, doubt ? h(React.Fragment, null, how.ask, h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
@@ -934,11 +935,14 @@
     if (never) checkedSub = `Not checked yet. ${checkedSub}`;
     else if (info.builtAt) checkedSub = `Last checked ${new Date(info.builtAt * 1000).toLocaleDateString()}. Check again after tagging more.`;
 
+    const stage = !never && !failure && (loading || doubt);
+    const check = h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, title: checkedSub,
+      done: () => setChecked((n) => n + 1) });
+
     return h(React.Fragment, null,
-      h(Card, null,
-      h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub },
-        h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
-      h(Card, null,  // the action above; below, what to be asked about
+      // without a picture to sit on, the check has a card of its own
+      !stage && h(Card, null, h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub }, check)),
+      h(Card, null,  // what to be asked about
       h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
       h(Row, {
         state: failure ? "warn" : !never && !loading && !doubt ? "ok" : "info",
@@ -946,7 +950,7 @@
         value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
       },
       choose("Show", TYPE_CHOICES, shown))),
-      !never && !failure && (loading || doubt ? h(Stage, { review, kind })
+      !never && !failure && (stage ? h(Stage, { review, kind, check })
         : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
           review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
       h(StashTasks, { docs: PAGE_DOCS }));

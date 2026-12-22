@@ -198,7 +198,7 @@
 
   const KEYS = { left: "no", right: "yes", down: "skip" };
 
-  function Stage({ review, kind }) {
+  function Stage({ review, kind, check }) {
     const { doubt, next, answer, undo, canUndo, loading } = review;
     const how = MODES[kind];
     const [deleting, setDeleting] = React.useState(null);  // the doubt whose item the Delete dialog is about
@@ -225,7 +225,8 @@
     return h(BsCard, { className: "tagreviewer-stage" },
       side("no", "No", how.noVariant, how.no),
       h("div", { className: "tagreviewer-screen" },
-        doubt ? h(Media, { key: key(doubt), doubt }) : waiting),
+        doubt ? h(Media, { key: key(doubt), doubt }) : waiting,
+        h("div", { className: "tagreviewer-check" }, check)),
       side("yes", "Yes", "secondary", how.yes),
       h("div", { className: "tagreviewer-question" },
         h("h4", null, doubt ? h(React.Fragment, null, how.ask, h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
