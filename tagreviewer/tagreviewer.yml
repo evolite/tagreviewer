@@ -6,3 +6,6 @@ ui:
     - tagreviewer.js
   css:
     - tagreviewer.css
+  csp:
+    connect-src:
+      - https://api.github.com  # What's new: the release's Highlights

@@ -632,10 +632,10 @@
 
   const BATCH = 100;  // doubts asked for at a time
   const KINDS = {
-    scene: { find: "findScene", update: "bulkSceneUpdate", input: "BulkSceneUpdateInput",
-      fields: "id title tags { id name } paths { stream screenshot preview } files { basename duration }" },
-    image: { find: "findImage", update: "bulkImageUpdate", input: "BulkImageUpdateInput",
-      fields: "id title tags { id name } paths { image thumbnail } visual_files { __typename ... on VideoFile { basename } ... on ImageFile { basename } }" },
+    scene: { find: "findScene", destroy: "sceneDestroy", destroyInput: "SceneDestroyInput", update: "bulkSceneUpdate", input: "BulkSceneUpdateInput",
+      fields: "id title tags { id name } paths { stream screenshot preview } files { path basename duration }" },
+    image: { find: "findImage", destroy: "imageDestroy", destroyInput: "ImageDestroyInput", update: "bulkImageUpdate", input: "BulkImageUpdateInput",
+      fields: "id title tags { id name } paths { image thumbnail } visual_files { __typename ... on VideoFile { path basename } ... on ImageFile { path basename } }" },
   };
   const key = (d) => `${d.type}:${d.id}:${d.tag}`;
 
@@ -665,6 +665,35 @@
     const reply = await stashnet({ mode: "answer_doubt", item: { type: doubt.type, id: doubt.id }, tag: doubt.tag, answer });
     if (reply.problem) throw new Error(stashNetProblem(reply.problem).text);
   };
+
+  const filesOf = ({ item }) => (item.files || item.visual_files || []).map((f) => f.path).filter(Boolean);
+
+  // Stash's own Delete dialog for the item asked about: its markup, its wording and its two choices, which start as
+  // your delete defaults
+  function DeleteDialog({ doubt, onHide, onDelete }) {
+    const [choice, setChoice] = React.useState({ deleteFile: false, deleteGenerated: true });
+    React.useEffect(() => {
+      gql("{ configuration { defaults { deleteFile deleteGenerated } } }").then(({ configuration: { defaults } }) =>
+        setChoice({ deleteFile: defaults.deleteFile ?? false, deleteGenerated: defaults.deleteGenerated ?? true })).catch(() => {});
+    }, []);
+    const flip = (name) => setChoice((c) => ({ ...c, [name]: !c[name] }));
+    const what = doubt.type === "scene" ? "Scene" : "Image";
+    const files = filesOf(doubt);
+    return h(Modal, { className: "ModalComponent", keyboard: false, show: true, onHide },
+      h(Modal.Header, null, icon(SOLID.faTrashAlt || SOLID.faTrash), h("span", null, `Delete ${what}`)),
+      h(Modal.Body, null,
+        h("p", null, `Are you sure you want to delete this ${what.toLowerCase()}? Unless the file is also deleted, it will be re-added when scan is performed.`),
+        choice.deleteFile && files.length > 0 && h(React.Fragment, null,
+          h("p", null, `The following ${files.length === 1 ? "file" : "files"} will be deleted permanently:`),
+          h("ul", { className: "tagreviewer-files" }, files.map((f) => h("li", { key: f }, f)))),
+        h(Form, null,
+          h(Form.Check, { id: "tagreviewer-delete-file", checked: choice.deleteFile, label: "Delete file", onChange: () => flip("deleteFile") }),
+          h(Form.Check, { id: "tagreviewer-delete-generated", checked: choice.deleteGenerated, label: "Delete generated supporting files", onChange: () => flip("deleteGenerated") }))),
+      h(Modal.Footer, { className: "ModalFooter" }, h("div"),
+        h("div", null,
+          h(Button, { variant: "secondary", onClick: onHide }, "Cancel"),
+          h(Button, { variant: "danger", className: "ml-2", onClick: () => onDelete(choice) }, "Delete"))));
+  }
 
   // the video or picture asked about; a scene starts a fifth of the way in, past its intro
   function Media({ doubt }) {
@@ -755,15 +784,35 @@
       if (here >= 0) setAt(here);
       else { setQueue([back, ...(queue || [])]); setAt(0); }
     }
-    return { loading: !queue, doubt, next: queue?.[at + 1], info, answer, undo, canUndo: history.current.length > 0 };
+    // Deletes the item in Stash: its other doubts and its answers to undo go with it
+    async function destroy(gone, choice) {
+      const kind = KINDS[gone.type];
+      const same = (d) => d.type === gone.type && d.id === gone.id;
+      try {
+        await saving.current;
+        await gql(`mutation($i: ${kind.destroyInput}!) { ${kind.destroy}(input: $i) }`,
+          { i: { id: gone.id, delete_file: choice.deleteFile, delete_generated: choice.deleteGenerated } });
+      } catch (e) {
+        toast.error(new Error(`Not deleted: ${e.message}`));
+        return;
+      }
+      const dropped = queue.slice(at).filter(same).length;
+      history.current = history.current.filter((entry) => !same(entry.doubt));
+      setAt(queue.slice(0, at).filter((d) => !same(d)).length);
+      setQueue(queue.filter((d) => !same(d)));
+      setInfo((i) => ({ ...i, total: i.total - dropped }));
+      toast.success(`Deleted ${itemName(gone)}`);
+    }
+    return { loading: !queue, doubt, next: queue?.[at + 1], info, answer, undo, destroy, canUndo: history.current.length > 0 };
   }
 
   const KEYS = { left: "no", right: "yes", down: "skip" };
 
   function Stage({ review }) {
     const { doubt, next, answer, undo, canUndo, loading } = review;
+    const [deleting, setDeleting] = React.useState(null);  // the doubt whose item the Delete dialog is about
     const latest = React.useRef(review);
-    latest.current = review;
+    latest.current = deleting ? { answer: () => {}, undo: () => {} } : review;  // no keys behind the dialog
     React.useEffect(() => {
       const keys = api.libraries.Mousetrap;
       if (!keys) return undefined;
@@ -790,7 +839,10 @@
         h("div", { className: "small text-muted" }, doubt ? h(Link, { to: `/${doubt.type}s/${doubt.id}` }, itemName(doubt)) : "\u00a0")),
       h("div", { className: "tagreviewer-more" },
         h(Button, { size: "sm", variant: "secondary", disabled: !canUndo, onClick: undo, title: "Undo (Z)" }, "Undo"),
-        h(Button, { size: "sm", variant: "secondary", disabled: !doubt, onClick: () => answer("skip"), title: "Ask another time (↓)" }, "Skip")));
+        h(Button, { size: "sm", variant: "secondary", disabled: !doubt, onClick: () => answer("skip"), title: "Ask another time (↓)" }, "Skip"),
+        h(Button, { size: "sm", variant: "danger", disabled: !doubt, onClick: () => setDeleting(doubt), title: "Delete this scene or picture from Stash" }, "Delete…")),
+      deleting && h(DeleteDialog, { doubt: deleting, onHide: () => setDeleting(null),
+        onDelete: (choice) => { setDeleting(null); void review.destroy(deleting, choice); } }));
   }
 
   const TYPE_CHOICES = [["all", "All", ["scene", "image"]], ["scene", "Scenes", ["scene"]], ["image", "Pictures", ["image"]]];
@@ -816,7 +868,7 @@
     const problem = (health || error) && blocked(health, error);
 
     return h("div", { className: "container-fluid tagreviewer-page", ref: (el) => readTheme(el, "tr") },
-      h(Title, { text: "TagReviewer", docs: `${DOCS}${PAGE_DOCS}`, to: STASHNET_PATH, toLabel: "← StashNet", version }),
+      h(Title, { text: "TagReviewer", docs: `${DOCS}${PAGE_DOCS}`, to: STASHNET_PATH, toLabel: "← StashNet", version, repo: "evolite/tagreviewer" }),
       problem ? h(Card, null, h(Row, { state: "warn", name: problem[0], sub: problem[1] },
         h(Link, { to: problem[2], className: "btn btn-secondary btn-sm" }, problem[3])))
         : health && h(Review));

@@ -22,7 +22,7 @@
     const problem = (health || error) && blocked(health, error);
 
     return h("div", { className: "container-fluid tagreviewer-page", ref: (el) => readTheme(el, "tr") },
-      h(Title, { text: "TagReviewer", docs: `${DOCS}${PAGE_DOCS}`, to: STASHNET_PATH, toLabel: "← StashNet", version }),
+      h(Title, { text: "TagReviewer", docs: `${DOCS}${PAGE_DOCS}`, to: STASHNET_PATH, toLabel: "← StashNet", version, repo: "evolite/tagreviewer" }),
       problem ? h(Card, null, h(Row, { state: "warn", name: problem[0], sub: problem[1] },
         h(Link, { to: problem[2], className: "btn btn-secondary btn-sm" }, problem[3])))
         : health && h(Review));

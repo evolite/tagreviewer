@@ -5,6 +5,7 @@ picture in the middle, **No** on the left, **Yes** on the right.
 
 - **No** takes the tag off the item. **Undo** puts it back.
 - **Yes** keeps it, and it isn't asked about again.
+- **Delete** removes the scene or picture itself, after asking as Stash's own Delete dialog does. This can't be undone.
 - Keys: ← No, → Yes, ↓ Skip, Z Undo.
 
 Open it from **Settings → Tools → TagReviewer** and press **Check tags**.
