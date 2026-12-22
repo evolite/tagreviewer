@@ -937,7 +937,8 @@
     return h(React.Fragment, null,
       h(Card, null,
       h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub },
-        h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) })),
+        h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
+      h(Card, null,  // the action above; below, what to be asked about
       h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
       h(Row, {
         state: failure ? "warn" : !never && !loading && !doubt ? "ok" : "info",
