@@ -65,12 +65,8 @@
     else if (info.builtAt) checkedSub = `Last checked ${new Date(info.builtAt * 1000).toLocaleDateString()}. Check again after tagging more.`;
 
     const stage = !never && !failure && (loading || doubt);
-    const check = h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, title: checkedSub,
-      done: () => setChecked((n) => n + 1) });
 
     return h(React.Fragment, null,
-      // without a picture to sit on, the check has a card of its own
-      !stage && h(Card, null, h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub }, check)),
       h(Card, null,  // what to be asked about
       h(Row, { state: "info", name: "Ask about", sub: HELP[kind] }, choose("Ask about", MODE_CHOICES, mode)),
       h(Row, {
@@ -78,8 +74,10 @@
         name: "To review", sub: failure || "Keys: ← No, → Yes, ↓ Skip, Z Undo.",
         value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
       },
-      choose("Show", TYPE_CHOICES, shown))),
-      !never && !failure && (stage ? h(Stage, { review, kind, check })
+      choose("Show", TYPE_CHOICES, shown)),
+      h(Row, { state: never ? "run" : "info", name: "Check tags", sub: checkedSub },
+        h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
+      !never && !failure && (stage ? h(Stage, { review, kind })
         : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
           review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
       h(StashTasks, { docs: PAGE_DOCS }));
