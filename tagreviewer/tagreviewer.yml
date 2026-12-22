@@ -1,6 +1,6 @@
 name: TagReviewer
 description: "Shows the tags that look wrong on your scenes and pictures, one at a time: keep them or take them off. Opened from Settings → Tools → TagReviewer. Needs StashNet 0.40 or later with Visual search on."
-version: 0.1.0
+version: 0.2.0
 ui:
   javascript:
     - tagreviewer.js
