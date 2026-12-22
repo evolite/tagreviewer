@@ -1,9 +1,9 @@
 
   const BATCH = 100;  // doubts asked for at a time
   const KINDS = {
-    scene: { find: "findScenes", list: "scenes", update: "bulkSceneUpdate", input: "BulkSceneUpdateInput",
+    scene: { find: "findScene", update: "bulkSceneUpdate", input: "BulkSceneUpdateInput",
       fields: "id title tags { id name } paths { stream screenshot preview } files { basename duration }" },
-    image: { find: "findImages", list: "images", update: "bulkImageUpdate", input: "BulkImageUpdateInput",
+    image: { find: "findImage", update: "bulkImageUpdate", input: "BulkImageUpdateInput",
       fields: "id title tags { id name } paths { image thumbnail } visual_files { __typename ... on VideoFile { basename } ... on ImageFile { basename } }" },
   };
   const key = (d) => `${d.type}:${d.id}:${d.tag}`;
@@ -14,10 +14,9 @@
     await Promise.all(Object.entries(KINDS).map(async ([type, kind]) => {
       const ids = [...new Set(doubts.filter((d) => d.type === type).map((d) => d.id))];
       if (!ids.length) return;
-      // asked by filter, not by ids: Stash refuses a whole list of ids when one of them was deleted
-      const data = await gql(`query($f: ${type === "scene" ? "SceneFilterType" : "ImageFilterType"}) { ${kind.find}(${type}_filter: $f, filter: { per_page: -1 }) { ${kind.list} { ${kind.fields} } } }`,
-        { f: ids.reduceRight((rest, id) => ({ id: { value: Number(id), modifier: "EQUALS" }, ...(rest && { OR: rest }) }), null) });
-      data[kind.find][kind.list].forEach((row) => { items[`${type}:${row.id}`] = row; });
+      // one query, an alias per item: a deleted one is null there, where a list of ids would fail as a whole
+      const data = await gql(`{ ${ids.map((id) => `i${Number(id)}: ${kind.find}(id: ${Number(id)}) { ${kind.fields} }`).join(" ")} }`);
+      Object.values(data).forEach((row) => { if (row) items[`${type}:${row.id}`] = row; });
     }));
     return doubts.map((d) => {
       const item = items[`${d.type}:${d.id}`];
