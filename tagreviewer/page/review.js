@@ -15,7 +15,8 @@
       const ids = [...new Set(doubts.filter((d) => d.type === type).map((d) => d.id))];
       if (!ids.length) return;
       // one query, an alias per item: a deleted one is null there, where a list of ids would fail as a whole
-      const data = await gql(`{ ${ids.map((id) => `i${Number(id)}: ${kind.find}(id: ${Number(id)}) { ${kind.fields} }`).join(" ")} }`);
+      const one = (id) => `i${Number(id)}: ${kind.find}(id: ${Number(id)}) { ${kind.fields} }`;
+      const data = await gql(`{ ${ids.map(one).join(" ")} }`);
       Object.values(data).forEach((row) => { if (row) items[`${type}:${row.id}`] = row; });
     }));
     return doubts.map((d) => {
@@ -70,7 +71,8 @@
     const clip = type === "image" && item.visual_files?.[0]?.__typename === "VideoFile";
     const [broken, setBroken] = React.useState(false);
     if (type === "image" && !clip) return h("img", { className: "tagreviewer-media", src: item.paths.image, alt: "" });
-    const src = clip ? item.paths.image : broken ? item.paths.preview : item.paths.stream;
+    const scene = broken ? item.paths.preview : item.paths.stream;
+    const src = clip ? item.paths.image : scene;
     return h("video", {
       className: "tagreviewer-media", src, poster: clip ? item.paths.thumbnail : item.paths.screenshot,
       controls: true, autoPlay: true, loop: true, muted: true, playsInline: true,
@@ -198,10 +200,12 @@
       variant, className: `tagreviewer-answer tagreviewer-${said}`, disabled: !doubt, title, onClick: () => answer(said),
     }, icon(said === "yes" ? SOLID.faCheck : SOLID.faTimes), h("span", null, label));
 
+    const waiting = loading && Loading ? h(Loading, { message: "" }) : null;
+
     return h(BsCard, { className: "tagreviewer-stage" },
       side("no", "No", "danger", "Take the tag off (←)"),
       h("div", { className: "tagreviewer-screen" },
-        doubt ? h(Media, { key: key(doubt), doubt }) : loading && Loading ? h(Loading, { message: "" }) : null),
+        doubt ? h(Media, { key: key(doubt), doubt }) : waiting),
       side("yes", "Yes", "secondary", "The tag is right: keep it (→)"),
       h("div", { className: "tagreviewer-question" },
         h("h4", null, doubt ? h(React.Fragment, null, "Is this ", h(Link, { to: `/tags/${doubt.tagId}` }, doubt.tag), "?") : "\u00a0"),
