@@ -1,0 +1,7 @@
+{
+  "limit": 1000,
+  "skip": [
+    "tagreviewer/tagreviewer.js"
+  ],
+  "over": {}
+}

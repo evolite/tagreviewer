@@ -1,0 +1,10 @@
+# TagReviewer's page script (tagreviewer/tagreviewer.js) is built from these parts, in this order, by StashNet's
+# kit/build_page.py: edit a part, then run `python3 <stashnet>/kit/build_page.py tagreviewer/tagreviewer.js` and
+# commit both. They share one function's scope: core.js opens it, page.js closes it.
+
+# the page's start, the tool-page kit and StashNet client (copied in by kit/sync.py)
+core.js
+# one disputed tag: the video or picture, No and Yes, undo
+review.js
+# the page: StashNet's check, what's left, its route and Settings → Tools entry
+page.js

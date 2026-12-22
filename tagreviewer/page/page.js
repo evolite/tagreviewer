@@ -1,0 +1,68 @@
+
+  const TYPE_CHOICES = [["all", "All", ["scene", "image"]], ["scene", "Scenes", ["scene"]], ["image", "Pictures", ["image"]]];
+  const SHOWN = "tagreviewer-types";
+
+  const checkTags = () => gql("mutation($a: Map) { runPluginTask(plugin_id: \"stashnet\", description: \"Check tags\", args_map: $a) }",
+    { a: { mode: "find_doubts" } }).then((data) => data.runPluginTask);
+
+  // why the page can't work yet, as one card, else null
+  function blocked(health, error) {
+    if (error) return ["StashNet didn't answer", "Install StashNet from Settings → Plugins, then reload.", "/settings?tab=plugins", "Plugins"];
+    if (!StashNet.can(health, "doubts")) return ["StashNet is too old", "TagReviewer needs StashNet 0.40 or later: update it in Settings → Plugins.", "/settings?tab=plugins", "Plugins"];
+    if (health.features?.search === false) return ["Visual search is off", "Turn it on under Features on the StashNet page, then run Update search index.", STASHNET_PATH, "StashNet"];
+    if (!health.search?.pictures) return ["Nothing is indexed yet", "Run Update search index on the StashNet page.", STASHNET_PATH, "StashNet"];
+    return null;
+  }
+
+  function ReviewPage() {
+    const version = usePluginVersion();
+    const [health, setHealth] = React.useState(null);
+    const [error, setError] = React.useState(null);
+    React.useEffect(() => { StashNet.health().then(setHealth).catch((e) => setError(e.message)); }, []);
+    const problem = (health || error) && blocked(health, error);
+
+    return h("div", { className: "container-fluid tagreviewer-page", ref: (el) => readTheme(el, "tr") },
+      h(Title, { text: "TagReviewer", docs: `${DOCS}${PAGE_DOCS}`, to: STASHNET_PATH, toLabel: "← StashNet", version }),
+      problem ? h(Card, null, h(Row, { state: "warn", name: problem[0], sub: problem[1] },
+        h(Link, { to: problem[2], className: "btn btn-secondary btn-sm" }, problem[3])))
+        : health && h(Review));
+  }
+
+  function Review() {
+    const toast = useToast();
+    const [shown, setShown] = React.useState(() => {
+      try { return window.localStorage.getItem(SHOWN) || "all"; } catch (e) { return "all"; }
+    });
+    const pick = (value) => {
+      setShown(value);
+      try { window.localStorage.setItem(SHOWN, value); } catch (e) { /* private mode: not kept */ }
+    };
+    const types = (TYPE_CHOICES.find(([value]) => value === shown) || TYPE_CHOICES[0])[2];
+    const [checked, setChecked] = React.useState(0);
+    const review = useReview(types, checked, toast);
+    const { info, loading, doubt } = review;
+    const never = info.problem === "not_checked";
+    const failure = info.error || (info.problem && !never && stashNetProblem(info.problem).text);
+
+    let sub = "Yes keeps the tag, No takes it off. Keys: ← No, → Yes, ↓ Skip, Z Undo.";
+    if (never) sub = "StashNet hasn't checked your tags yet. It takes a few minutes, and changes nothing.";
+    else if (info.builtAt) sub = `${sub} Checked ${new Date(info.builtAt * 1000).toLocaleDateString()}.`;
+
+    return h(React.Fragment, null,
+      h(Card, null, h(Row, {
+        state: failure ? "warn" : never ? "run" : !loading && !doubt ? "ok" : "info",
+        name: "Doubtful tags", sub: failure || sub,
+        value: !loading && !never && !failure ? `${number(Math.max(0, info.total))} left` : null,
+      },
+      h(Segments, { label: "Show", options: TYPE_CHOICES.map(([value, name]) => ({ value, name })), isOn: (v) => v === shown, onPick: pick }),
+      h(TaskButton, { label: never ? "Check tags" : "Check again", run: checkTags, done: () => setChecked((n) => n + 1) }))),
+      !never && !failure && (loading || doubt ? h(Stage, { review })
+        : h(Card, null, h(Row, { state: "ok", name: "Nothing left to ask.", sub: "Check again after tagging more, or choose All." },
+          review.canUndo && h(Button, { size: "sm", variant: "secondary", onClick: review.undo }, "Undo")))),
+      h(StashTasks, { docs: PAGE_DOCS }));
+  }
+
+  api.register.route(PATH, ReviewPage);
+
+  addToolsEntries([[PATH, "TagReviewer"]]);
+})();

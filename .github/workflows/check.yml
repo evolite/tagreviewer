@@ -1,0 +1,28 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # the tool-page kit's copy must be what StashNet's kit makes now, and tagreviewer.js what its parts make
+      - uses: actions/checkout@v7
+        with:
+          repository: evolite/stashnet
+          path: .stashnet
+          sparse-checkout: kit
+      - name: Check
+        run: |
+          node --check tagreviewer/tagreviewer.js
+          python3 .stashnet/kit/sync.py --js tagreviewer/page/core.js --css tagreviewer/tagreviewer.css --prefix tagreviewer --var tr --client tagreviewer/page/core.js --check
+          python3 .stashnet/kit/build_page.py tagreviewer/tagreviewer.js --check
+          python3 .stashnet/kit/file_limits.py
