@@ -21,110 +21,18 @@ jobs:
       contents: write # push the version bump, tag and create the release
       id-token: write # sign the build provenance
       attestations: write # store it
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          ref: main
-
-      - name: Parse version
-        id: ver
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          # "Run workflow" raises the last version by the part chosen and tags it; a pushed tag is used as it is
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            last=$(git tag --list 'v*.*.*' --sort=-v:refname | head -1)
-            IFS=. read -r major minor patch <<< "${last:-v0.0.0}"
-            major=${major#v}
-            case "$BUMP" in
-              major) major=$((major + 1)); minor=0; patch=0 ;;
-              minor) minor=$((minor + 1)); patch=0 ;;
-              *) patch=$((patch + 1)) ;;
-            esac
-            tag="v$major.$minor.$patch"
-            git tag "$tag" && git push origin "$tag"
-          else
-            tag="$GITHUB_REF_NAME"
-          fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "version=${tag#v}" >> $GITHUB_OUTPUT
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: evolite/stashnet
-          path: .stashnet
-          sparse-checkout: kit
-      - name: Check
-        run: |
-          node --check tagreviewer/tagreviewer.js
-          python3 .stashnet/kit/sync.py --js tagreviewer/page/core.js --css tagreviewer/tagreviewer.css --prefix tagreviewer --var tr --client tagreviewer/page/core.js --check
-          python3 .stashnet/kit/build_page.py tagreviewer/tagreviewer.js --check
-          python3 .stashnet/kit/file_limits.py
-          rm -rf .stashnet
-
-      - name: Bump version
-        run: |
-          VERSION="${{ steps.ver.outputs.version }}"
-          sed -i "s/^version: .*/version: $VERSION/" tagreviewer/tagreviewer.yml
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add tagreviewer/tagreviewer.yml
-          git diff --staged --quiet || git commit -m "chore(release): bump version to $VERSION"
-          git push origin HEAD:main
-
-      - name: Create zip
-        id: zip
-        run: |
-          python3 -c "
-          import zipfile, os
-          with zipfile.ZipFile('tagreviewer.zip', 'w', zipfile.ZIP_DEFLATED) as zf:
-              # page/ holds the parts tagreviewer.js is built from; Stash loads only tagreviewer.js
-              for f in sorted(os.listdir('tagreviewer')):
-                  if os.path.isfile(os.path.join('tagreviewer', f)):
-                      zf.write(os.path.join('tagreviewer', f))
-          "
-          echo "hash=$(sha256sum tagreviewer.zip | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-
-      # Signed proof that this zip was built here from this repo: gh attestation verify tagreviewer.zip -R evolite/tagreviewer
-      - name: Attest build provenance
-        id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: tagreviewer.zip
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          cp "$BUNDLE" tagreviewer.zip.intoto.jsonl
-          gh release delete "$RELEASE_TAG" --yes 2>/dev/null || true
-          gh release create "$RELEASE_TAG" tagreviewer.zip tagreviewer.zip.intoto.jsonl --title "$RELEASE_TAG" --generate-notes
-
-      - name: Update pages index
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-          HASH: ${{ steps.zip.outputs.hash }}
-          TAG: ${{ env.RELEASE_TAG }}
-          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
-          PLUGIN_ID: tagreviewer
-          PLUGIN_NAME: TagReviewer
-          PLUGIN_DESCRIPTION: Keep or take off the tags that look wrong, one at a time (needs StashNet)
-        run: |
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config --global user.name "github-actions[bot]"
-          git clone "https://surging9143:${CODEBERG_TOKEN}@codeberg.org/surging9143/pages.git" /tmp/pages
-          export DATE=$(date +"%Y-%m-%d %H:%M:%S")
-          export URL="https://github.com/evolite/tagreviewer/releases/download/${TAG}/tagreviewer.zip"
-          python3 .github/update_pages.py
-          cd /tmp/pages
-          git add index.yml
-          git diff --staged --quiet || git commit -m "Update tagreviewer to v${VERSION}"
-          git push
-
-      - name: Update GitHub plugin index
-        uses: evolite/stash-index/publish@1b1e6f26ccc80d3fb6f97dd8de5362395df5a00a
-        with:
-          key: ${{ secrets.STASH_INDEX_KEY }}
+    uses: evolite/stash-index/.github/workflows/plugin-release.yml@85498c500855d72d71756fa848f51ad69adc0471 # main
+    with:
+      id: tagreviewer
+      name: TagReviewer
+      description: Keep or take off the tags that look wrong, one at a time (needs StashNet)
+      bump: ${{ inputs.bump }}
+      stashnet_kit: true
+      check: |
+        node --check tagreviewer/tagreviewer.js
+        python3 .stashnet/kit/sync.py --js tagreviewer/page/core.js --css tagreviewer/tagreviewer.css --prefix tagreviewer --var tr --client tagreviewer/page/core.js --check
+        python3 .stashnet/kit/build_page.py tagreviewer/tagreviewer.js --check
+        python3 .stashnet/kit/file_limits.py
+    secrets:
+      codeberg_token: ${{ secrets.CODEBERG_TOKEN }}
+      index_key: ${{ secrets.STASH_INDEX_KEY }}
