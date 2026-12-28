@@ -1,6 +1,6 @@
 # TagReviewer
 
-[![Check](https://github.com/evolite/tagreviewer/actions/workflows/check.yml/badge.svg)](https://github.com/evolite/tagreviewer/actions/workflows/check.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/tagreviewer/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/tagreviewer)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/tagreviewer/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/tagreviewer)
 
 A [Stash](https://github.com/stashapp/stash) plugin that asks about the tags that look wrong, one at a time: the video or
 picture in the middle, **No** on the left, **Yes** on the right.
