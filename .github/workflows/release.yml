@@ -21,7 +21,7 @@ jobs:
       contents: write # push the version bump, tag and create the release
       id-token: write # sign the build provenance
       attestations: write # store it
-    uses: evolite/stash-index/.github/workflows/plugin-release.yml@85498c500855d72d71756fa848f51ad69adc0471 # main
+    uses: evolite/stash-index/.github/workflows/plugin-release.yml@2dfb1ff46a89555a149eda00c1ba553182d5c983 # main
     with:
       id: tagreviewer
       name: TagReviewer
