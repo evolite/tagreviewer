@@ -1,6 +1,6 @@
 # TagReviewer
 
-[![Check](https://github.com/evolite/tagreviewer/actions/workflows/check.yml/badge.svg)](https://github.com/evolite/tagreviewer/actions/workflows/check.yml) [![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/tagreviewer/network/updates) [![License](https://img.shields.io/github/license/evolite/tagreviewer)](https://github.com/evolite/tagreviewer/blob/main/LICENSE)
+[![Check](https://github.com/evolite/tagreviewer/actions/workflows/check.yml/badge.svg)](https://github.com/evolite/tagreviewer/actions/workflows/check.yml) [![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/tagreviewer/blob/HEAD/.github/dependabot.yml) [![License](https://img.shields.io/github/license/evolite/tagreviewer)](https://github.com/evolite/tagreviewer/blob/main/LICENSE)
 
 A [Stash](https://github.com/stashapp/stash) plugin that asks about the tags that look wrong, one at a time: the video or
 picture in the middle, **No** on the left, **Yes** on the right.
